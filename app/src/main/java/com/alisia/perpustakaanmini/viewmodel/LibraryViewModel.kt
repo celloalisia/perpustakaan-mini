@@ -7,17 +7,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-/** State dikelola di ViewModel, bukan di Composable. */
 class LibraryViewModel : ViewModel() {
+
     private val repository = BookRepository()
 
     private val _uiState = MutableStateFlow(
         LibraryUiState(books = repository.getAllBooks())
     )
+
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
 
     fun updateSearchQuery(query: String) {
-        _uiState.update { current -> current.copy(searchQuery = query) }
+        _uiState.update { current ->
+            current.copy(searchQuery = query)
+        }
     }
 
     fun toggleFavorite(bookId: String) {
@@ -27,7 +30,14 @@ class LibraryViewModel : ViewModel() {
             } else {
                 current.favoriteIds + bookId
             }
+
             current.copy(favoriteIds = nextIds)
+        }
+    }
+
+    fun toggleOnlyAvailable() {
+        _uiState.update { current ->
+            current.copy(onlyAvailable = !current.onlyAvailable)
         }
     }
 }
