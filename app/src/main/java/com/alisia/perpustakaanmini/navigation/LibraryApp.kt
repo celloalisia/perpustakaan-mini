@@ -1,154 +1,144 @@
 package com.alisia.perpustakaanmini.navigation
 
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.alisia.perpustakaanmini.data.BookRepository
+import com.alisia.perpustakaanmini.data.local.LibraryDatabase
 import com.alisia.perpustakaanmini.ui.BookDetailScreen
+import com.alisia.perpustakaanmini.ui.BookFormScreen
 import com.alisia.perpustakaanmini.ui.BookListScreen
 import com.alisia.perpustakaanmini.ui.FavoritesScreen
 import com.alisia.perpustakaanmini.ui.HomeScreen
 import com.alisia.perpustakaanmini.viewmodel.LibraryViewModel
+import com.alisia.perpustakaanmini.viewmodel.LibraryViewModelFactory
 
 private const val HOME = "home"
 private const val CATALOG = "catalog"
 private const val FAVORITES = "favorites"
 private const val DETAIL = "detail/{bookId}"
-
-private data class MainTab(
-    val route: String,
-    val label: String,
-    val marker: String
-)
-
+private const val FORM = "form?bookId={bookId}"
+private data class MainTab(val route: String, val label: String, val marker: String)
 private val mainTabs = listOf(
     MainTab(HOME, "Beranda", "B"),
     MainTab(CATALOG, "Katalog", "K"),
     MainTab(FAVORITES, "Favorit", "F")
 )
-
 @Composable
-fun LibraryApp(
-    libraryViewModel: LibraryViewModel = viewModel()
-) {
-    val state by libraryViewModel.uiState.collectAsStateWithLifecycle()
+fun LibraryApp() {
+    val appContext = LocalContext.current.applicationContext
+    val repository = remember(appContext) {
+        BookRepository(LibraryDatabase.getInstance(appContext).bookDao())
+    }
+    val vm: LibraryViewModel = viewModel(factory = LibraryViewModelFactory(repository))
+    val state by vm.uiState.collectAsStateWithLifecycle()
     val navController = rememberNavController()
-
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-
-    fun navigateToTab(route: String) {
+    fun navigateTab(route: String) {
         navController.navigate(route) {
-            popUpTo(HOME) {
-                inclusive = false
-            }
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
             launchSingleTop = true
+            restoreState = true
         }
     }
-
-    Scaffold(
-        bottomBar = {
+    MaterialTheme {
+        Scaffold(bottomBar = {
             if (mainTabs.any { it.route == currentRoute }) {
                 NavigationBar {
                     mainTabs.forEach { tab ->
                         NavigationBarItem(
                             selected = currentRoute == tab.route,
-                            onClick = {
-                                navigateToTab(tab.route)
-                            },
-                            icon = {
-                                Text(tab.marker)
-                            },
-                            label = {
-                                Text(tab.label)
-                            }
+                            onClick = { navigateTab(tab.route) },
+                            icon = { Text(tab.marker) },
+                            label = { Text(tab.label) }
                         )
                     }
                 }
             }
-        }
-    ) { innerPadding ->
-
-        NavHost(
-            navController = navController,
-            startDestination = HOME,
-            modifier = Modifier.padding(innerPadding)
-        ) {
-
-            composable(HOME) {
-                HomeScreen(
-                    totalBooks = state.books.size,
-                    totalFavorites = state.favoriteBooks.size,
-                    onOpenCatalog = {
-                        navigateToTab(CATALOG)
-                    },
-                    onOpenFavorites = {
-                        navigateToTab(FAVORITES)
-                    }
-                )
-            }
-
-            composable(CATALOG) {
-                BookListScreen(
-                    books = state.visibleBooks,
-                    searchQuery = state.searchQuery,
-                    favoriteIds = state.favoriteIds,
-                    onlyAvailable = state.onlyAvailable,
-                    onToggleOnlyAvailable = libraryViewModel::toggleOnlyAvailable,
-                    onQueryChange = libraryViewModel::updateSearchQuery,
-                    onBookClick = { bookId ->
-                        navController.navigate("detail/$bookId")
-                    },
-                    onToggleFavorite = libraryViewModel::toggleFavorite
-                )
-            }
-
-            composable(FAVORITES) {
-                FavoritesScreen(
-                    favoriteBooks = state.favoriteBooks,
-                    onBookClick = { id ->
-                        navController.navigate("detail/$id")
-                    },
-                    onToggleFavorite = libraryViewModel::toggleFavorite
-                )
-            }
-
-            composable(
-                route = DETAIL,
-                arguments = listOf(
-                    navArgument("bookId") {
-                        type = NavType.StringType
-                    }
-                )
-            ) { entry ->
-
-                val id = entry.arguments?.getString("bookId")
-
-                val book = state.books.firstOrNull {
-                    it.id == id
+        }) { innerPadding ->
+            NavHost(
+                navController = navController,
+                startDestination = HOME,
+                modifier = Modifier.padding(innerPadding)
+            ) {
+                composable(HOME) {
+                    HomeScreen(
+                        totalBooks = state.books.size,
+                        totalFavorites = state.favoriteBooks.size,
+                        onOpenCatalog = { navigateTab(CATALOG) },
+                        onAddBook = { navController.navigate("form") },
+                        onSeedDemo = vm::loadDemoBooks
+                    )
                 }
-
-                BookDetailScreen(
-                    book = book,
-                    isFavorite = book != null &&
-                            book.id in state.favoriteIds,
-                    onBack = {
-                        navController.popBackStack()
-                    },
-                    onToggleFavorite = libraryViewModel::toggleFavorite
-                )
+                composable(CATALOG) {
+                    BookListScreen(
+                        books = state.visibleBooks,
+                        searchQuery = state.searchQuery,
+                        favoriteIds = state.favoriteIds,
+                        onQueryChange = vm::updateSearchQuery,
+                        onBookClick = { navController.navigate("detail/$it") },
+                        onToggleFavorite = vm::toggleFavorite,
+                        onAddBook = { navController.navigate("form") }
+                    )
+                }
+                composable(FAVORITES) {
+                    FavoritesScreen(
+                        favoriteBooks = state.favoriteBooks,
+                        onBookClick = { navController.navigate("detail/$it") },
+                        onToggleFavorite = vm::toggleFavorite
+                    )
+                }
+                composable(DETAIL, arguments = listOf(navArgument("bookId") {
+                    type = NavType.StringType
+                })) { entry ->
+                    val bookId = entry.arguments?.getString("bookId")
+                    val book = state.books.firstOrNull { it.id == bookId }
+                    BookDetailScreen(
+                        book = book,
+                        isFavorite = book != null && book.id in state.favoriteIds,
+                        onBack = { navController.popBackStack() },
+                        onEdit = { navController.navigate("form?bookId=$it") },
+                        onDelete = { vm.deleteBook(it); navController.popBackStack() },
+                        onToggleFavorite = vm::toggleFavorite
+                    )
+                }
+                composable(
+                    FORM,
+                    arguments = listOf(navArgument("bookId") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    })
+                ) { entry ->
+                    val bookId = entry.arguments?.getString("bookId").orEmpty()
+                    val selected = state.books.firstOrNull { it.id == bookId }
+                    if (bookId.isNotEmpty() && selected == null) {
+                        Text(if (state.isLoading) "Memuat buku..." else "Buku tidak ditemukan")
+                    } else {
+                        BookFormScreen(
+                            book = selected,
+                            onSave = { vm.saveBook(it); navController.popBackStack() },
+                            onCancel = { navController.popBackStack() }
+                        )
+                    }
+                }
             }
         }
     }
