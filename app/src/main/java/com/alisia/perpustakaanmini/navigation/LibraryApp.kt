@@ -29,17 +29,28 @@ import com.alisia.perpustakaanmini.ui.FavoritesScreen
 import com.alisia.perpustakaanmini.ui.HomeScreen
 import com.alisia.perpustakaanmini.viewmodel.LibraryViewModel
 import com.alisia.perpustakaanmini.viewmodel.LibraryViewModelFactory
+// MODUL 6
+import com.alisia.perpustakaanmini.data.remote.RemoteCatalogRepository
+import com.alisia.perpustakaanmini.ui.OnlineCatalogScreen
+import com.alisia.perpustakaanmini.ui.OnlineBookDetailScreen
+import com.alisia.perpustakaanmini.viewmodel.OnlineCatalogViewModel
+import com.alisia.perpustakaanmini.viewmodel.OnlineCatalogViewModelFactory
 
 private const val HOME = "home"
 private const val CATALOG = "catalog"
 private const val FAVORITES = "favorites"
 private const val DETAIL = "detail/{bookId}"
 private const val FORM = "form?bookId={bookId}"
+// MODUL 6
+private const val ONLINE = "online"
+
+private const val ONLINE_DETAIL = "online-detail/{workId}"
 private data class MainTab(val route: String, val label: String, val marker: String)
 private val mainTabs = listOf(
     MainTab(HOME, "Beranda", "B"),
     MainTab(CATALOG, "Katalog", "K"),
-    MainTab(FAVORITES, "Favorit", "F")
+    MainTab(FAVORITES, "Favorit", "F"),
+    MainTab(ONLINE, "Online", "O") // MODUL 6
 )
 @Composable
 fun LibraryApp() {
@@ -49,6 +60,12 @@ fun LibraryApp() {
     }
     val vm: LibraryViewModel = viewModel(factory = LibraryViewModelFactory(repository))
     val state by vm.uiState.collectAsStateWithLifecycle()
+    // MODUL 6
+    val remoteRepository = remember { RemoteCatalogRepository.create() }
+    val onlineVm: OnlineCatalogViewModel = viewModel(
+        factory = OnlineCatalogViewModelFactory(remoteRepository)
+    )
+    val onlineState by onlineVm.uiState.collectAsStateWithLifecycle()
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -106,6 +123,25 @@ fun LibraryApp() {
                         onToggleFavorite = vm::toggleFavorite
                     )
                 }
+                composable(ONLINE) {
+                    OnlineCatalogScreen(
+                        state = onlineState,
+                        onQueryChange = onlineVm::updateQuery,
+                        onSearch = onlineVm::searchBooks,
+                        onBookClick = { navController.navigate("online-detail/$it") }
+                    )
+                }
+                composable(ONLINE_DETAIL, arguments = listOf(navArgument("workId") {
+                    type = NavType.StringType
+                })) { entry ->
+                    val workId = entry.arguments?.getString("workId")
+                    val selected = onlineState.books.firstOrNull { it.workId == workId }
+                    OnlineBookDetailScreen(
+                        book = selected,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+                // Detail lokal (Room)
                 composable(DETAIL, arguments = listOf(navArgument("bookId") {
                     type = NavType.StringType
                 })) { entry ->
@@ -120,13 +156,11 @@ fun LibraryApp() {
                         onToggleFavorite = vm::toggleFavorite
                     )
                 }
-                composable(
-                    FORM,
-                    arguments = listOf(navArgument("bookId") {
-                        type = NavType.StringType
-                        defaultValue = ""
-                    })
-                ) { entry ->
+                // Form tambah dan edit lokal (Room)
+                composable(FORM, arguments = listOf(navArgument("bookId") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                })) { entry ->
                     val bookId = entry.arguments?.getString("bookId").orEmpty()
                     val selected = state.books.firstOrNull { it.id == bookId }
                     if (bookId.isNotEmpty() && selected == null) {
